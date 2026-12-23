@@ -44,9 +44,11 @@ export default function Tasks() {
     title: '', description: '', phase: 'foundation', category: '',
     priority: 'medium', status: 'not_started', assignee: '',
     startDate: '', dueDate: '', dependencies: [],
-    completionCriteria: '', expectedDeliverable: '', notes: '',
+    completionCriteria: '', expectedDeliverable: '', expectedEvidence: '', steps: [], completedSteps: [], notes: '',
   };
   const [formData, setFormData] = useState(emptyTask);
+
+  const [stepsText, setStepsText] = useState('');
 
   // Open a specific task when navigated to (global search / dashboard links)
   useEffect(() => {
@@ -87,16 +89,27 @@ export default function Tasks() {
       toast.warning('عنوان المهمة إجباري');
       return;
     }
+    const steps = stepsText
+      .split('\n')
+      .map(step => step.trim())
+      .filter(Boolean);
+    const payload = {
+      ...formData,
+      steps,
+      expectedEvidence: formData.expectedEvidence || formData.expectedDeliverable,
+      expectedDeliverable: formData.expectedEvidence || formData.expectedDeliverable,
+    };
     if (editingTask) {
-      dispatch({ type: 'UPDATE_TASK', payload: { ...editingTask, ...formData } });
+      dispatch({ type: 'UPDATE_TASK', payload: { ...editingTask, ...payload } });
       toast.success('تم حفظ التعديلات');
     } else {
-      dispatch({ type: 'ADD_TASK', payload: formData });
+      dispatch({ type: 'ADD_TASK', payload });
       toast.success('تمت إضافة المهمة');
     }
     setShowForm(false);
     setEditingTask(null);
     setFormData(emptyTask);
+    setStepsText('');
   };
 
   const handleEdit = (task) => {
@@ -106,9 +119,27 @@ export default function Tasks() {
       category: task.category, priority: task.priority, status: task.status,
       assignee: task.assignee, startDate: task.startDate, dueDate: task.dueDate,
       dependencies: task.dependencies || [], completionCriteria: task.completionCriteria,
-      expectedDeliverable: task.expectedDeliverable, notes: task.notes,
+      expectedDeliverable: task.expectedDeliverable,
+      expectedEvidence: task.expectedEvidence || task.expectedDeliverable || '',
+      steps: task.steps || [], completedSteps: task.completedSteps || [],
+      notes: task.notes,
     });
+    setStepsText((task.steps || []).join('\n'));
     setShowForm(true);
+  };
+
+  const loadStarterTasks = () => {
+    dispatch({ type: 'LOAD_DEFAULT_TASKS' });
+    toast.success('تم تحميل خطة التأسيس الجاهزة');
+  };
+
+  const toggleTaskStep = (task, stepIndex) => {
+    const completedSteps = task.completedSteps || [];
+    const next = completedSteps.includes(stepIndex)
+      ? completedSteps.filter(index => index !== stepIndex)
+      : [...completedSteps, stepIndex];
+    dispatch({ type: 'UPDATE_TASK', payload: { ...task, completedSteps: next } });
+    if (showDetail?.id === task.id) setShowDetail({ ...task, completedSteps: next });
   };
 
   const handleDelete = async (id) => {
@@ -171,6 +202,7 @@ export default function Tasks() {
   const openForm = () => {
     setEditingTask(null);
     setFormData(emptyTask);
+    setStepsText('');
     setShowForm(true);
   };
 
@@ -251,10 +283,16 @@ export default function Tasks() {
             icon={Search}
             title={state.tasks.length === 0 ? 'لا توجد مهام بعد' : 'لا نتائج مطابقة'}
             description={state.tasks.length === 0
-              ? 'أنشئ أول مهمة يدوياً، أو افتح خريطة الطريق لإنشاء مهام الـ 90 يوماً تلقائياً.'
+              ? 'ابدأ بمهمة خاصة بك، أو حمّل خطة تأسيسية اختيارية تتضمن شرحاً وخطوات ودليلاً لكل مهمة.'
               : 'جرّب تعديل كلمة البحث أو إلغاء الفلاتر.'}
             action={state.tasks.length === 0 ? { label: 'مهمة جديدة', onClick: openForm, icon: Plus } : undefined}
-          />
+          >
+            {state.tasks.length === 0 && (
+              <button onClick={loadStarterTasks} className="btn btn-secondary mt-2">
+                تحميل خطة التأسيس الجاهزة
+              </button>
+            )}
+          </EmptyState>
         ) : (
           <table>
             <thead>
@@ -386,6 +424,14 @@ export default function Tasks() {
               <input id="task-deliverable" type="text" value={formData.expectedDeliverable} onChange={e => setFormData({ ...formData, expectedDeliverable: e.target.value })} />
             </div>
             <div className="md:col-span-2">
+              <label className="form-label" htmlFor="task-evidence">الدليل المطلوب عند الإغلاق</label>
+              <textarea id="task-evidence" rows={2} value={formData.expectedEvidence} onChange={e => setFormData({ ...formData, expectedEvidence: e.target.value, expectedDeliverable: e.target.value })} placeholder="ما الدليل أو المخرج الذي يجب إرفاقه؟" />
+            </div>
+            <div className="md:col-span-2">
+              <label className="form-label" htmlFor="task-steps">خطوات التنفيذ (سطر لكل خطوة)</label>
+              <textarea id="task-steps" rows={5} value={stepsText} onChange={e => setStepsText(e.target.value)} placeholder={'الخطوة الأولى\nالخطوة الثانية\nالخطوة الثالثة'} />
+            </div>
+            <div className="md:col-span-2">
               <label className="form-label" htmlFor="task-notes">ملاحظات</label>
               <textarea id="task-notes" rows={2} value={formData.notes} onChange={e => setFormData({ ...formData, notes: e.target.value })} />
             </div>
@@ -439,6 +485,30 @@ export default function Tasks() {
               </div>
               <p className="text-sm text-[var(--color-text-secondary)] mt-1">{showDetail.description || 'لا يوجد وصف'}</p>
             </div>
+            {showDetail.steps && showDetail.steps.length > 0 && (
+              <div className="border border-[var(--color-border)] rounded-lg p-3">
+                <h4 className="text-sm font-semibold mb-2">خطوات التنفيذ</h4>
+                <div className="space-y-2">
+                  {showDetail.steps.map((step, index) => (
+                    <label key={index} className="flex items-start gap-2 text-sm cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={(showDetail.completedSteps || []).includes(index)}
+                        onChange={() => toggleTaskStep(showDetail, index)}
+                        className="mt-0.5"
+                      />
+                      <span className={(showDetail.completedSteps || []).includes(index) ? 'line-through text-[var(--color-text-muted)]' : ''}>{step}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+            {(showDetail.expectedEvidence || showDetail.expectedDeliverable) && (
+              <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                <h4 className="text-sm font-semibold text-blue-900 mb-1">الدليل المطلوب عند الإغلاق</h4>
+                <p className="text-sm text-blue-800">{showDetail.expectedEvidence || showDetail.expectedDeliverable}</p>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div><span className="text-[var(--color-text-muted)]">الحالة:</span> <span className={`badge ${TASK_STATUS_COLORS[showDetail.status]}`}>{TASK_STATUS_LABELS[showDetail.status]}</span></div>
               <div><span className="text-[var(--color-text-muted)]">الأولوية:</span> <span className={`badge ${PRIORITY_COLORS[showDetail.priority]}`}>{PRIORITY_LABELS[showDetail.priority]}</span></div>

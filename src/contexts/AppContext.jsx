@@ -2,6 +2,7 @@ import React, { createContext, useContext, useReducer, useEffect } from 'react';
 import {
   loadData, saveData, generateId, hasCircularDependency,
   validateTaskCompletion, LEAD_STAGE_LABELS, applyTaskUpdate, addActivity,
+  DEFAULT_TASKS,
 } from '../data/store';
 
 const AppContext = createContext(null);
@@ -26,6 +27,9 @@ const reducer = (state, action) => {
         dependencies: [],
         completionCriteria: '',
         expectedDeliverable: '',
+        expectedEvidence: '',
+        steps: [],
+        completedSteps: [],
         notes: '',
         completionDate: '',
         completionNotes: '',
@@ -37,6 +41,28 @@ const reducer = (state, action) => {
       const tasks = [...state.tasks, task];
       const activities = addActivity(state.activities, 'task_added', `مهمة جديدة: ${task.title}`);
       return { ...state, tasks, activities };
+    }
+
+    case 'LOAD_DEFAULT_TASKS': {
+      const existingIds = new Set(state.tasks.map(task => task.id));
+      const now = new Date().toISOString();
+      const starterTasks = DEFAULT_TASKS
+        .filter(task => !existingIds.has(task.id))
+        .map(task => ({
+          ...task,
+          steps: (task.steps || []).map(step => String(step)),
+          completedSteps: [],
+          expectedDeliverable: task.expectedEvidence || '',
+          createdAt: now,
+          updatedAt: now,
+        }));
+      if (starterTasks.length === 0) return state;
+      const activities = addActivity(
+        state.activities,
+        'tasks_loaded',
+        `تم تحميل خطة التأسيس الجاهزة (${starterTasks.length} مهام)`,
+      );
+      return { ...state, tasks: [...state.tasks, ...starterTasks], activities };
     }
 
     case 'UPDATE_TASK': {
